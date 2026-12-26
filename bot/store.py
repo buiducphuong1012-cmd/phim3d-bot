@@ -75,23 +75,31 @@ def delete_empty_movie(movie_id: int) -> bool:
 
 # --- Job ---
 
-def next_episode(movie: dict) -> tuple[int, int]:
-    """(phần, tập) tiếp theo: phần mới nhất, sau tập lớn nhất trong cả phim lẫn job (đang chờ, đang tải, lỗi...).
-    Chỉ bỏ qua job đã huỷ."""
+class EpisodeTaken(RuntimeError):
+    """Số tập vừa xác nhận đã bị link khác lấy mất."""
+
+
+def next_choices(movie: dict) -> list[tuple[int, int]]:
+    """Các (phần, tập) có thể thêm: tập tiếp theo của phần mới nhất, rồi tập 1 của phần kế tiếp.
+    Tính cả tập đã có lẫn job (đang chờ, đang tải, lỗi...), chỉ bỏ qua job đã huỷ.
+    Phần mới nhất chưa có tập nào thì chỉ có 1 lựa chọn."""
     used = {s["number"]: max([e["number"] for e in s.get("episodes", [])], default=0) for s in movie.get("seasons", [])}
     for j in db().jobs.find({"movie_id": movie["id"], "status": {"$ne": "cancelled"}}, {"season": 1, "episode": 1}):
         used[j["season"]] = max(used.get(j["season"], 0), j["episode"])
     season = max(used, default=1)
-    return season, used.get(season, 0) + 1
+    last = used.get(season, 0)
+    return [(season, last + 1)] + ([(season + 1, 1)] if last else [])
 
 
-def add_job(job_id: ObjectId, movie: dict, url: str, source_key: str = "") -> dict:
-    """Thêm job vào hàng chờ. Dùng `job_id` cho trước nên gọi lại nhiều lần vẫn chỉ có 1 job."""
+def add_job(job_id: ObjectId, movie: dict, season: int, episode: int, url: str, source_key: str = "") -> dict:
+    """Thêm job vào hàng chờ. Dùng `job_id` cho trước nên gọi lại nhiều lần vẫn chỉ có 1 job.
+    Báo EpisodeTaken nếu (phần, tập) không còn là lựa chọn hợp lệ."""
     with _job_lock:
         old = db().jobs.find_one({"_id": job_id})
         if old:
             return old
-        season, episode = next_episode(movie)
+        if (season, episode) not in next_choices(movie):
+            raise EpisodeTaken()
         t = now()
         doc = {"_id": job_id, "url": url, "movie_id": movie["id"], "movie_title": movie["title"], "season": season,
                "episode": episode, "sub": settings.default_sub, "status": "queued", "progress": 0, "phase": "Đang chờ",

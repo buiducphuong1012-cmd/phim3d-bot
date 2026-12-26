@@ -6,14 +6,16 @@ Bot không tải video. Crawler trên máy bạn tự lấy job về tải khi �
 ## Cách dùng
 
 1. Share link video vào bot. Bot đọc tiêu đề và hỏi: phim mới hay phim cũ?
-2. **Cập nhật phim cũ**: chọn phim trong danh sách (có tìm theo tên). Bot thêm job cho tập tiếp theo.
+2. **Cập nhật phim cũ**: chọn phim trong danh sách (có tìm theo tên). Bot hỏi link này là tập tiếp theo của phần mới nhất
+   hay tập 1 của phần kế tiếp, bạn chọn thì bot mới thêm job.
 3. **Tạo phim mới**: xác nhận tên, hoặc bấm Sửa tên. Bot tạo phim và job phần 1 tập 1.
 4. Nhầm thì bấm **Huỷ job này**, khi crawler chưa bắt đầu tải. Phim vừa tạo nhầm cũng được xoá theo.
 
 Không đọc được tiêu đề (video riêng tư, Facebook chặn) thì bot nhờ bạn gõ tên, các bước còn lại như cũ.
 
 Số tập tiếp theo tính ở phần mới nhất của phim, sau tập lớn nhất trong cả các tập đã có lẫn các job chưa huỷ.
-Muốn bắt đầu một phần mới thì thêm tập đầu của phần đó ở trang crawler, các tập sau bot tự tiếp nối.
+Ví dụ phim đang có đến phần 1 tập 12, bot đưa ra 2 nút: **Phần 1, tập 13** và **Phần 2, tập 1**. Chọn phần 2 rồi thì
+các link sau nối tiếp vào phần 2, kể cả khi crawler chưa tải tập đầu.
 
 ## Deploy lên Render
 

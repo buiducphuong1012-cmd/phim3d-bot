@@ -133,16 +133,50 @@ def test_old_movie_next_episode_counts_jobs(chat):
         chat.say(f"https://www.facebook.com/reel/{i}")
         chat.press("Cập nhật phim cũ")
         chat.press("Tiên Nghịch (P1 tập 5)")
+        assert db().jobs.count_documents({}) == i  # chưa xác nhận số tập thì chưa ghi gì
+        chat.press("➕")
     db().jobs.update_one({"episode": 7}, {"$set": {"status": "failed"}})
     chat.say("https://www.facebook.com/reel/9")
     chat.press("Cập nhật phim cũ")
     chat.press("Tiên Nghịch")
+    chat.press("Phần 1, tập 8")
     assert [j["episode"] for j in db().jobs.find({"movie_id": mid}).sort("_id")] == [6, 7, 8]
 
 
 def test_latest_season(chat):
     mid = movie("A", eps=[1, 2], season=3)
-    assert store.next_episode(store.get_movie(mid)) == (3, 3)
+    assert store.next_choices(store.get_movie(mid)) == [(3, 3), (4, 1)]
+
+
+def test_next_season(chat):
+    mid = movie("A", eps=[1, 2])
+
+    def add(n, label):
+        chat.say(f"https://www.facebook.com/reel/{n}")
+        chat.press("Cập nhật phim cũ")
+        chat.press("A (")
+        chat.press(label)
+
+    add(1, "Phần 2, tập 1")
+    add(2, "Phần 2, tập 2")  # phần 2 mới chỉ là job đang chờ, link sau vẫn nối tiếp vào đó
+    assert [(j["season"], j["episode"]) for j in db().jobs.find({"movie_id": mid}).sort("_id")] == [(2, 1), (2, 2)]
+    chat.press("Huỷ")
+    add(3, "Phần 2, tập 2")
+    assert db().movies.find_one()["seasons"][-1]["number"] == 1
+
+
+def test_episode_taken_by_other_link_asks_again(chat):
+    movie("A", eps=[1])
+    chat.say("https://fb.watch/1 https://fb.watch/2")
+    first, second = chat.mid - 1, chat.mid
+    for m in (first, second):
+        chat.press("Cập nhật phim cũ", m)
+        chat.press("A (", m)
+    chat.press("➕", first)
+    chat.press("➕", second)
+    assert "chọn lại" in chat.text(second) and db().jobs.count_documents({}) == 1
+    chat.press("➕", second)
+    assert sorted(j["episode"] for j in db().jobs.find()) == [2, 3]
 
 
 def test_two_open_links_do_not_mix(chat):
@@ -153,6 +187,7 @@ def test_two_open_links_do_not_mix(chat):
     chat.press("Sửa tên", first)
     chat.press("Cập nhật phim cũ", second)
     chat.press("A (", second)
+    chat.press("➕", second)
     chat.say("Phim B")
     chat.press("Đúng")
     assert db().jobs.find_one({"url": "https://fb.watch/2"})["movie_title"] == "A"
@@ -174,6 +209,8 @@ def test_paging_and_search(chat):
     chat.say("dau la")
     assert [x for x in chat.buttons() if "chưa có tập" in x] == ["Đấu La Đại Lục (chưa có tập)"]
     chat.press("Đấu La")
+    assert "🆕 Phần mới: Phần 2, tập 1" not in chat.buttons()
+    chat.press("Phần 1, tập 1")
     assert db().jobs.find_one()["movie_title"] == "Đấu La Đại Lục"
 
 
@@ -202,6 +239,7 @@ def test_undo_keeps_old_movie_and_running_job(chat):
     chat.say(FB)
     chat.press("Cập nhật phim cũ")
     chat.press("A (")
+    chat.press("➕")
     db().jobs.update_one({}, {"$set": {"status": "downloading"}})
     done = chat.mid
     chat.press("Huỷ")

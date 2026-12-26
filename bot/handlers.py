@@ -178,6 +178,21 @@ def _show_movies(s: dict, page: int, new_message: bool = False) -> None:
     _show(s, head + (f"\nTrang {page + 1}/{pages}" if pages > 1 else ""), rows, new_message)
 
 
+def _ask_episode(s: dict, movie_id: int, note: str = "") -> None:
+    """Hỏi link này là tập tiếp theo hay mở phần mới."""
+    movie, sid = store.get_movie(movie_id), s["_id"]
+    if not movie:
+        _show(s, "Phim này không còn trong database.", [[("Xem danh sách phim", f"list:{sid}:0")]])
+        return
+    choices = store.next_choices(movie)
+    rows = [[(("➕ " if i == 0 else "🆕 Phần mới: ") + f"Phần {p}, tập {t}", f"ep:{sid}:{movie_id}:{p}:{t}")]
+            for i, (p, t) in enumerate(choices)]
+    p, t = choices[0]
+    last = f"Đang có đến phần {p} tập {t - 1} (tính cả job chưa tải xong)." if t > 1 else f"Phần {p} chưa có tập nào."
+    _show(s, f"{note}{movie['title']}\n{last}\n{s['url']}\n\nLink này là tập nào?",
+          rows + [[("⬅️ Chọn phim khác", f"list:{sid}:0")]])
+
+
 # --- Nút bấm ---
 
 def _on_button(cb: dict, chat_id: int) -> None:
@@ -221,10 +236,12 @@ def _on_button(cb: dict, chat_id: int) -> None:
     elif action == "create":
         _save(s, None)
     elif action == "pick":
-        _save(s, int(arg))
+        _ask_episode(s, int(arg))
+    elif action == "ep":
+        _save(s, *map(int, arg.split(":")))
 
 
-def _save(s: dict, movie_id: int | None) -> None:
+def _save(s: dict, movie_id: int | None, season: int = 1, episode: int = 1) -> None:
     """Tạo phim (nếu movie_id là None) và thêm job. Bấm nút 2 lần liên tiếp chỉ có tác dụng 1 lần."""
     if not db().bot_sessions.update_one({"_id": s["_id"], "state": "open"}, {"$set": {"state": "saving"}}).modified_count:
         return
@@ -244,7 +261,11 @@ def _save(s: dict, movie_id: int | None) -> None:
             if s["created_movie"] and s["movie_id"] != movie_id:
                 store.delete_empty_movie(s["movie_id"])  # phim tạo dở ở lần bấm lỗi trước, giờ không dùng nữa
             _set(s, movie_id=movie_id, created_movie=s["created_movie"] and s["movie_id"] == movie_id)
-        job = store.add_job(s["_id"], movie, s["url"], s["source_key"])
+        job = store.add_job(s["_id"], movie, season, episode, s["url"], s["source_key"])
+    except store.EpisodeTaken:
+        s = _set(s, state="open")
+        _ask_episode(s, movie["id"], "⚠️ Số tập vừa thay đổi vì có link khác được thêm. Bạn chọn lại nhé.\n\n")
+        return
     except Exception:
         _set(s, state="open")  # cho bấm lại
         raise
